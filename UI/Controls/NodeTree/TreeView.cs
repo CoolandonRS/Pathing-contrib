@@ -21,6 +21,9 @@ namespace BhModule.Community.Pathing.UI.Controls.TreeView
         private                 PathingCategoryNode _rootNode;
         private static readonly Logger              _logger = Logger.GetLogger<TreeView>();
         private                 PathingCategoryNode _skipStateCheckNode;
+        private                 bool                _suspendLayout;
+
+        private const int MAX_SEARCH_RESULTS = 100;
 
         public PackInitiator          PackInitiator  { get; private set; }
         public  ICollection<TreeNodeBase> AllBaseNodes { get; }      = new HashSet<TreeNodeBase>();
@@ -60,8 +63,6 @@ namespace BhModule.Community.Pathing.UI.Controls.TreeView
             AddNode(newChild);
             this.ChildBaseNodes.Add(newChild);
 
-            ReflowChildLayout(this.ChildBaseNodes);
-
             base.OnChildAdded(e);
         }
 
@@ -76,6 +77,8 @@ namespace BhModule.Community.Pathing.UI.Controls.TreeView
         }
 
         public override void RecalculateLayout() {
+            if (_suspendLayout) return;
+
             try {
                 ReflowChildLayout(ChildBaseNodes);
             } catch (Exception ex) {
@@ -204,28 +207,46 @@ namespace BhModule.Community.Pathing.UI.Controls.TreeView
 
             LabelNode showAllSkippedCategories = null;
 
-            if (skipped > 0 && packState.UserConfiguration.PackShowWhenCategoriesAreFiltered.Value) {
-                showAllSkippedCategories = new LabelNode($"{skipped} hidden (click to show)", AsyncTexture2D.FromAssetId(358463))
-                {
-                    Clickable        = true,
-                    Width            = this.Parent.Width - 14,
-                    TextColor        = Color.LightYellow,
-                    BasicTooltipText = string.Format(Strings.Info_HiddenCategories, PackInitiator.PackState.UserConfiguration.PackEnableSmartCategoryFilter.DisplayName),
-                    Parent           = this
-                };
-            }
-            
-            foreach (var category in categories)
-            {
-                var node = new PathingCategoryNode(packState, category, false)
-                {
-                    Width       = this.Width - 30,
-                    IsSearchResult = true,
-                    Parent      = this
-                };
+            // Each added node would otherwise reflow every existing node.
+            _suspendLayout = true;
 
-                node.Active = !packState.CategoryStates.GetNamespaceInactive(category.Namespace);
+            try {
+                if (skipped > 0 && packState.UserConfiguration.PackShowWhenCategoriesAreFiltered.Value) {
+                    showAllSkippedCategories = new LabelNode($"{skipped} hidden (click to show)", AsyncTexture2D.FromAssetId(358463))
+                    {
+                        Clickable        = true,
+                        Width            = this.Parent.Width - 14,
+                        TextColor        = Color.LightYellow,
+                        BasicTooltipText = string.Format(Strings.Info_HiddenCategories, PackInitiator.PackState.UserConfiguration.PackEnableSmartCategoryFilter.DisplayName),
+                        Parent           = this
+                    };
+                }
+
+                foreach (var category in categories.Take(MAX_SEARCH_RESULTS))
+                {
+                    var node = new PathingCategoryNode(packState, category, false)
+                    {
+                        Width       = this.Width - 30,
+                        IsSearchResult = true,
+                        Parent      = this
+                    };
+
+                    node.Active = !packState.CategoryStates.GetNamespaceInactive(category.Namespace);
+                }
+
+                if (categories.Count > MAX_SEARCH_RESULTS) {
+                    _ = new LabelNode($"{categories.Count - MAX_SEARCH_RESULTS} more results (refine your search)", AsyncTexture2D.FromAssetId(358463))
+                    {
+                        Width     = this.Parent.Width - 14,
+                        TextColor = Color.LightYellow,
+                        Parent    = this
+                    };
+                }
+            } finally {
+                _suspendLayout = false;
             }
+
+            RecalculateLayout();
 
             return showAllSkippedCategories;
         }

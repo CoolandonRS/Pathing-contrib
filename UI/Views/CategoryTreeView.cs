@@ -34,6 +34,9 @@ namespace BhModule.Community.Pathing.UI.Views {
 
         private CancellationTokenSource _cancellationTokenSource;
 
+        private const int SEARCH_DEBOUNCE_MS = 350;
+        private const int SEARCH_MIN_LENGTH  = 3;
+
         public PathingCategory TargetCategory { get; set; }
 
         public CategoryTreeView(PathingModule module) {
@@ -177,6 +180,10 @@ namespace BhModule.Community.Pathing.UI.Views {
                     return;
                 }
 
+                if (_searchBox.Text.Trim().Length < SEARCH_MIN_LENGTH) {
+                    SetLoading(false);
+                    return;
+                }
 
                 TreeView.ClearChildNodes();
                 SetLoading(true);
@@ -186,6 +193,7 @@ namespace BhModule.Community.Pathing.UI.Views {
                 var    searchToken = _cancellationTokenSource.Token;
 
                 Task.Run(async () => {
+                    await Task.Delay(SEARCH_DEBOUNCE_MS, searchToken);
                     await ExecuteSearch(searchText, searchToken);
                 }, searchToken);
             }
@@ -205,10 +213,6 @@ namespace BhModule.Community.Pathing.UI.Views {
 
             try {
                 
-                cancellationToken.ThrowIfCancellationRequested();
-
-                await Task.Delay(200, cancellationToken);
-
                 cancellationToken.ThrowIfCancellationRequested();
 
                 var searchResult = await TreeView.SearchAsync(input, cancellationToken, forceShowAll);
