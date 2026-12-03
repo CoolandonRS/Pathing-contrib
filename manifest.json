@@ -1,6 +1,6 @@
 {
   "name": "Pathing",
-  "version": "2.0.0-tmflib3",
+  "version": "2.0.1",
   "namespace": "bh.community.pathing",
   "package": "Pathing.dll",
   "manifest_version": 1,

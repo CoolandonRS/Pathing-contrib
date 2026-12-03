@@ -85,8 +85,6 @@ namespace BhModule.Community.Pathing.UI.Controls.TreeNodes
             this.TreeView?.AddNode(newChild);
             this.ChildBaseNodes?.Add(newChild);
 
-			ReflowChildLayout(this.ChildBaseNodes);
-
             base.OnChildAdded(e);
         }
 
@@ -98,8 +96,6 @@ namespace BhModule.Community.Pathing.UI.Controls.TreeNodes
                 
                 this.ChildBaseNodes.Remove(removedChild);
             }
-
-            ReflowChildLayout(this.ChildBaseNodes);
 
             base.OnChildRemoved(e);
         }
