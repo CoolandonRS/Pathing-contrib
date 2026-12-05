@@ -102,8 +102,13 @@ namespace BhModule.Community.Pathing.Utility {
             return SplitAttributeValue(attribute).Select(InternalGetValueAsBool);
         }
 
-        public static async Task<(Texture2D Texture, Color Sample)> GetValueAsTextureAsync(this PackAttribute attribute, TextureResourceManager resourceManager) {
-            return await resourceManager.LoadTextureAsync(attribute.GetValueAsString());
+        public static async Task<(Texture2D Texture, Color Sample)> GetValueAsTextureAsync(this PackAttribute attribute, TextureResourceManager resourceManager, bool shouldSample = false) {
+            string texturePath = attribute.GetValueAsString();
+
+            // Needed for Pack:CreateMarker & Pack:CreateTrail, which may have a texture path that is not preloaded yet. If it is already loaded, this does nothing.
+            await resourceManager.PreloadTexture(texturePath, shouldSample);
+
+            return await resourceManager.LoadTextureAsync(texturePath);
         }
 
         public static Color GetValueAsColor(this PackAttribute attribute, Color @default = default) {

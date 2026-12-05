@@ -31,7 +31,10 @@ namespace BhModule.Community.Pathing.Entity {
         private void Populate_Texture(AttributeReader collection, TextureResourceManager resourceManager) {
             {
                 if (collection.TryGet(ATTR_TEXTURE, out var attribute)) {
-                    attribute.GetValueAsTextureAsync(resourceManager).ContinueWith((textureTaskResult) => {
+                    attribute.GetValueAsTextureAsync(resourceManager, true).ContinueWith((textureTaskResult) => {
+                        // We check that Texture is null in case a script has already executed and updated the texture before this managed to finish.
+                        if (this.Texture != null) return;
+
                         if (!textureTaskResult.IsFaulted && textureTaskResult.Result.Texture != null) {
                             this.Texture = textureTaskResult.Result.Texture;
 

@@ -14,6 +14,8 @@ using TmfLib.Content;
 namespace BhModule.Community.Pathing.Content {
     public class TextureResourceManager : IPackResourceManager {
 
+        private static readonly Logger Logger = Logger.GetLogger<TextureResourceManager>();
+
         private static readonly Texture2D _textureFailedToLoad = PathingModule.Instance.ContentsManager.GetTexture(@"png\missing-texture.png");
         private static readonly Color     _defaultSampleColor  = Color.DarkGray;
 
@@ -117,10 +119,21 @@ namespace BhModule.Community.Pathing.Content {
 
             _lastUsed[key] = Volatile.Read(ref _generation);
 
+            if (_textureCache.ContainsKey(key)) return;
+
             var textureTcs = new TaskCompletionSource<(Texture2D Texture, Color Sample)>();
 
             if (_textureCache.TryAdd(key, textureTcs)) {
-                LoadTexture(textureTcs, await LoadResourceStreamAsync(texturePath), shouldSample);
+                Stream textureStream = null;
+
+                try {
+                    textureStream = await LoadResourceStreamAsync(texturePath);
+                } catch (Exception ex) {
+                    Logger.Warn(ex, "Failed to read texture '{texturePath}'.", texturePath);
+                }
+
+                // A null stream completes the TCS with the missing texture.
+                LoadTexture(textureTcs, textureStream, shouldSample);
             }
         }
 
