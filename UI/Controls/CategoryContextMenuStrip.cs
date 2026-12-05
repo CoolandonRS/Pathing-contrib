@@ -2,19 +2,18 @@
 using System.Collections.Generic;
 using System.Linq;
 using BhModule.Community.Pathing.State;
-using BhModule.Community.Pathing.Utility;
 using Blish_HUD;
 using Blish_HUD.Controls;
 using Blish_HUD.Input;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
-using TmfLib.Pathable;
 
 namespace BhModule.Community.Pathing.UI.Controls {
     public class CategoryContextMenuStrip : ContextMenuStrip {
 
         private readonly IPackState      _packState;
         private readonly PathingCategory _pathingCategory;
+        private HashSet<PathingCategory> _activeCategories;
 
         private static readonly Texture2D _textureContinueMenu = Content.GetTexture("156057");
 
@@ -22,30 +21,47 @@ namespace BhModule.Community.Pathing.UI.Controls {
 
         private bool _forceShowAll = false;
 
-        public CategoryContextMenuStrip(IPackState packState, PathingCategory pathingCategory, bool forceShowAll) {
-            _packState       = packState;
-            _pathingCategory = pathingCategory;
-
-            _forceShowAll = forceShowAll;
+        public CategoryContextMenuStrip(IPackState packState, PathingCategory pathingCategory, bool forceShowAll, HashSet<PathingCategory> activeCategories = null) {
+            _packState        = packState;
+            _pathingCategory  = pathingCategory;
+            _forceShowAll     = forceShowAll;
+            _activeCategories = activeCategories;
         }
 
-        // TODO: Make category filtering less janky.
+        private void EnsureActiveCategoriesPopulated() {
+            if (_activeCategories != null) return;
+
+            _activeCategories = new HashSet<PathingCategory>();
+            int currentMapId = GameService.Gw2Mumble.CurrentMap.Id;
+
+            var entities = _packState.Entities.ToArray();
+
+            foreach (var entity in entities) {
+                if (entity.MapId == currentMapId && entity.Category != null) {
+                    var cat = entity.Category;
+                    while (cat != null) {
+                        // .Add returns false if the item is already present; breaks early out of root paths
+                        if (!_activeCategories.Add(cat)) break;
+                        cat = cat.Parent;
+                    }
+                }
+            }
+        }
 
         private (IEnumerable<PathingCategory> SubCategories, int Skipped) GetSubCategories(bool forceShowAll = false) {
             // We only show subcategories with a non-empty DisplayName (explicitly setting it to "" will hide it) and
-            // was loaded by one of the packs (since those still around from unloaded packs will remain).
+            // was loaded by one of the packs.
             var subCategories = _pathingCategory.Where(cat => cat.LoadedFromPack && cat.DisplayName != "" && !cat.IsHidden);
 
             if (!_packState.UserConfiguration.PackEnableSmartCategoryFilter.Value || forceShowAll) {
                 return (subCategories, 0);
             }
 
+            EnsureActiveCategoriesPopulated();
+
             var filteredSubCategories = new List<PathingCategory>();
-
             PathingCategory lastCategory = null;
-
             bool lastIsSeparator = false;
-
             int skipped = 0;
 
             // We go bottom to top to check if the categories are potentially relevant to categories below.
@@ -54,7 +70,7 @@ namespace BhModule.Community.Pathing.UI.Controls {
                     // If separator was relevant to this category, we include it.
                     filteredSubCategories.Add(subCategory);
                     lastIsSeparator = true;
-                } else if (CategoryUtil.UiCategoryIsNotFiltered(subCategory, _packState)) {
+                } else if (!string.IsNullOrWhiteSpace(subCategory.DisplayName) && _activeCategories.Contains(subCategory)) {
                     // If category was not filtered, we include it.
                     filteredSubCategories.Add(subCategory);
                     lastIsSeparator = false;
@@ -66,39 +82,26 @@ namespace BhModule.Community.Pathing.UI.Controls {
 
                 lastCategory = subCategory;
             }
-            
+
             return (Enumerable.Reverse(filteredSubCategories), skipped);
         }
 
+        private void ShowSearch() {
+            var searchMarker = new ContextMenuStripItem() {
+                Text = "Search",
+                BackgroundColor = Color.LightBlue * 0.1f
+            };
+
+            searchMarker.Click += (_, _) => {
+                PathingModule.Instance.SettingsWindow.SelectedTab = PathingModule.Instance.CategoryTreeTab;
+                PathingModule.Instance.SettingsWindow.Show();
+            };
+
+            this.AddMenuItem(searchMarker);
+        }
+
         protected override void OnShown(EventArgs e) {
-            (IEnumerable<PathingCategory> subCategories, int skipped) = GetSubCategories(_forceShowAll);
-
-            foreach (var subCategory in subCategories) {
-                this.AddMenuItem(new CategoryContextMenuStripItem(_packState, subCategory, _forceShowAll));
-            }
-
-            if (skipped > 0 && _packState.UserConfiguration.PackShowWhenCategoriesAreFiltered.Value) {
-                var showAllSkippedCategories = new ContextMenuStripItem() {
-                    // LOCALIZE: Skipped categories menu item
-                    Text = $"{skipped} Categories Are Hidden",
-                    Enabled = false,
-                    CanCheck = true,
-                    BasicTooltipText = string.Format(Strings.Info_HiddenCategories, _packState.UserConfiguration.PackEnableSmartCategoryFilter.DisplayName)
-                };
-
-                this.AddMenuItem(showAllSkippedCategories);
-
-                // The control is disabled, so the .Click event won't fire.  We cheat by just doing LeftMouseButtonReleased.
-                showAllSkippedCategories.LeftMouseButtonReleased += ShowAllSkippedCategories_LeftMouseButtonReleased;
-            }
-
-            if (skipped == 0 && !subCategories.Any()) {
-                this.AddMenuItem(new ContextMenuStripItem() {
-                    Text = "No marker packs loaded...",
-                    Enabled = false,
-                });
-            }
-
+            PopulateMenuItems(_forceShowAll);
             base.OnShown(e);
 
             // Behold: the effort I'm willing to put towards making huge category listings visible.
@@ -122,14 +125,45 @@ namespace BhModule.Community.Pathing.UI.Controls {
             // See that is it very little.
         }
 
-        private void ShowAllSkippedCategories_LeftMouseButtonReleased(object sender, MouseEventArgs e) {
+        private void PopulateMenuItems(bool showAll) {
             this.ClearChildren();
 
-            (IEnumerable<PathingCategory> subCategories, int skipped) = GetSubCategories(true);
+            (IEnumerable<PathingCategory> subCategories, int skipped) = GetSubCategories(showAll);
+
+            if (_pathingCategory != null && _pathingCategory.Root) {
+                ShowSearch();
+
+                //Results in weird behavior -this isn't right: https://discord.com/channels/531175899588984842/958231812780474409/1378696238790348800
+                if (skipped == 0 && !subCategories.Any()) {
+                    this.AddMenuItem(new ContextMenuStripItem() {
+                        Text = "No marker packs loaded...",
+                        Enabled = false,
+                    });
+                }
+            }
 
             foreach (var subCategory in subCategories) {
-                this.AddMenuItem(new CategoryContextMenuStripItem(_packState, subCategory, true));
+                this.AddMenuItem(new CategoryContextMenuStripItem(_packState, subCategory, showAll, _activeCategories));
             }
+
+            if (skipped > 0 && _packState.UserConfiguration.PackShowWhenCategoriesAreFiltered.Value) {
+                var showAllSkippedCategories = new ContextMenuStripItem() {
+                    // LOCALIZE: Skipped categories menu item
+                    Text = $"{skipped} Categories Are Hidden",
+                    Enabled = false,
+                    CanCheck = true,
+                    BasicTooltipText = string.Format(Strings.Info_HiddenCategories, _packState.UserConfiguration.PackEnableSmartCategoryFilter.DisplayName)
+                };
+
+                this.AddMenuItem(showAllSkippedCategories);
+
+                // The control is disabled, so the .Click event won't fire.  We cheat by just doing LeftMouseButtonReleased.
+                showAllSkippedCategories.LeftMouseButtonReleased += ShowAllSkippedCategories_LeftMouseButtonReleased;
+            }
+        }
+
+        private void ShowAllSkippedCategories_LeftMouseButtonReleased(object sender, MouseEventArgs e) {
+            PopulateMenuItems(true);
         }
 
         protected override void OnHidden(EventArgs e) {
@@ -138,6 +172,7 @@ namespace BhModule.Community.Pathing.UI.Controls {
             }
 
             this.ClearChildren();
+
 
             base.OnHidden(e);
         }

@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using BhModule.Community.Pathing.Scripting.Lib;
 using BhModule.Community.Pathing.Scripting.Lib.Std;
 using Blish_HUD;
@@ -21,6 +22,8 @@ public class PathingGlobal : LuaTable {
     public PathingGlobal(Lua lua) {
 		_sandboxedGlobal = new LuaGlobal(lua);
 
+        this.Pathing = new Lib.Pathing(this);
+
         this.Debug = new Debug(this);
         this.Event = new Event(this);
         this.User  = new User(this);
@@ -31,7 +34,10 @@ public class PathingGlobal : LuaTable {
     }
 
     [LuaMember("PathingVersion")]
-    public string PathingVersion => this.ScriptEngine.Module.Version.Clean();
+    public string PathingVersion => this.Pathing.Version;
+
+    [LuaMember(nameof(Lib.Pathing))]
+    public Lib.Pathing Pathing { get; }
 
     [LuaMember(nameof(World))]
     public World World { get; }
@@ -81,11 +87,10 @@ public class PathingGlobal : LuaTable {
         int lookup = HashCode.Combine(scriptName, resourceManager);
 
         if (!_loadedChunks.TryGetValue(lookup, out var chunk)) {
-            var loadScript = this.ScriptEngine.LoadScript(scriptName, resourceManager);
-            loadScript.Wait();
+            var loadScriptResult = this.ScriptEngine.LoadScript(scriptName, resourceManager).ConfigureAwait(false).GetAwaiter().GetResult();
 
-            if (loadScript.Result != null) {
-                _loadedChunks[lookup] = chunk = loadScript.Result;
+            if (loadScriptResult != null) {
+                _loadedChunks[lookup] = chunk = loadScriptResult;
             }
         }
 

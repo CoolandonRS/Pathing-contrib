@@ -11,6 +11,12 @@ namespace BhModule.Community.Pathing.Scripting {
 
         public TimeSpan LoadTime { get; private set; }
 
+        public TimeSpan ReadTime { get; set; }
+
+        public TimeSpan CompileTime { get; set; }
+
+        public bool FromCache { get; set; }
+
         public ScriptState(LuaChunk luaChunk) {
             _luaChunk = luaChunk;
         }

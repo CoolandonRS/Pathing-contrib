@@ -3,7 +3,7 @@ using BhModule.Community.Pathing.Entity;
 using BhModule.Community.Pathing.State;
 using BhModule.Community.Pathing.Utility;
 using Blish_HUD;
-using TmfLib.Prototype;
+using TmfLib.Attributes;
 using Humanizer;
 
 namespace BhModule.Community.Pathing.Behavior.Filter {
@@ -23,16 +23,18 @@ namespace BhModule.Community.Pathing.Behavior.Filter {
             if (_pathingEntity.InvertBehavior) {
                 return _behaviorMode != StandardPathableBehavior.OnceDailyPerCharacter
                            ? !_packState.BehaviorStates.IsBehaviorHidden(_behaviorMode, _pathingEntity.Guid)
-                           : !_packState.BehaviorStates.IsBehaviorHidden(_behaviorMode, _pathingEntity.Guid.Xor(GameService.Gw2Mumble.PlayerCharacter.Name.ToGuid()));
+                           : !_packState.BehaviorStates.IsBehaviorHidden(_behaviorMode, _pathingEntity.Guid.Xor(GameService.Gw2Mumble.PlayerCharacter.Name.ToCachedCharacterGuid()));
             } else {
                 return _behaviorMode != StandardPathableBehavior.OnceDailyPerCharacter
                            ? _packState.BehaviorStates.IsBehaviorHidden(_behaviorMode, _pathingEntity.Guid)
-                           : _packState.BehaviorStates.IsBehaviorHidden(_behaviorMode, _pathingEntity.Guid.Xor(GameService.Gw2Mumble.PlayerCharacter.Name.ToGuid()));
+                           : _packState.BehaviorStates.IsBehaviorHidden(_behaviorMode, _pathingEntity.Guid.Xor(GameService.Gw2Mumble.PlayerCharacter.Name.ToCachedCharacterGuid()));
             }
         }
 
-        public static IBehavior BuildFromAttributes(AttributeCollection attributes, StandardMarker marker, IPackState packState) {
-            var behaviorId = (StandardPathableBehavior)attributes[PRIMARY_ATTR_NAME].GetValueAsInt(0);
+        public static IBehavior BuildFromAttributes(AttributeSubset attributes, StandardMarker marker, IPackState packState) {
+            if (!attributes.TryGetAttribute(PRIMARY_ATTR_NAME, out var attribute)) return null;
+
+            var behaviorId = (StandardPathableBehavior)attribute.GetValueAsInt(0);
 
             return behaviorId > 0
                 ? new StandardBehaviorFilter(behaviorId, marker, packState)

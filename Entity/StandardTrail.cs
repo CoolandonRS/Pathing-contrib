@@ -1,11 +1,13 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Linq;
 using BhModule.Community.Pathing.Content;
 using BhModule.Community.Pathing.State;
 using Blish_HUD;
 using Microsoft.Xna.Framework;
-using TmfLib.Pathable;
-using TmfLib.Prototype;
+using Microsoft.Xna.Framework.Graphics;
+using Neo.IronLua;
+using TmfLib.Attributes;
 
 namespace BhModule.Community.Pathing.Entity {
     public partial class StandardTrail : PathingEntity {
@@ -14,13 +16,17 @@ namespace BhModule.Community.Pathing.Entity {
 
         public override float DrawOrder => float.MaxValue;
 
-        private Vector3[][] _sectionPoints;
+        public TextureResourceManager TextureResourceManager { get; }
 
-        public StandardTrail(IPackState packState, ITrail trail) : base(packState, trail) {
-            Initialize(trail);
+        internal Vector3[][] _sectionPoints;
+
+        public StandardTrail(IPackState packState, PathableSource source) : base(packState, source) {
+            this.TextureResourceManager = TextureResourceManager.GetTextureResourceManager(source.ResourceManager);
+
+            Initialize(source);
         }
 
-        private void Populate(AttributeCollection collection, TextureResourceManager resourceManager) {
+        private void Populate(AttributeReader collection, TextureResourceManager resourceManager) {
             Populate_Guid(collection, resourceManager);
 
             Populate_Alpha(collection, resourceManager);
@@ -37,25 +43,36 @@ namespace BhModule.Community.Pathing.Entity {
             Populate_Behaviors(collection, resourceManager);
 
             // Editor Specific
-            Populate_EditTag(collection, resourceManager);
+            // Populate_EditTag(collection, resourceManager);
         }
-        
-        private void Initialize(ITrail trail) {
-            var trailSections = new List<Vector3[]>(trail.TrailSections.Count());
-            foreach (var trailSection in trail.TrailSections) {
-                trailSections.Add(PostProcessing_DouglasPeucker(trailSection.TrailPoints.Select(v => new Vector3(v.X, v.Y, v.Z)), _packState.UserResourceStates.Advanced.MapTrailDouglasPeuckerError).ToArray());
+
+        private void Initialize(PathableSource source) {
+            Populate(source.Attributes, this.TextureResourceManager);
+
+            var trailData = source.TrailData;
+
+            if (trailData != null) {
+                var rawSections   = new Vector3[trailData.SectionCount][];
+                var trailSections = new Vector3[trailData.SectionCount][];
+
+                for (int s = 0; s < rawSections.Length; s++) {
+                    var points  = trailData.GetSection(s);
+                    var section = new Vector3[points.Length];
+
+                    for (int i = 0; i < points.Length; i++) {
+                        section[i] = new Vector3(points[i].X, points[i].Y, points[i].Z);
+                    }
+
+                    rawSections[s]   = section;
+                    trailSections[s] = PostProcessing_DouglasPeucker(section, _packState.UserResourceStates.Advanced.MapTrailDouglasPeuckerError).ToArray();
+                }
+
+                _sectionPoints = trailSections;
+
+                BuildBuffers(rawSections);
+            } else {
+                _sectionBuffers = Array.Empty<SectionBuffer>();
             }
-
-            _sectionPoints = trailSections.ToArray();
-
-            Populate(trail.GetAggregatedAttributes(), TextureResourceManager.GetTextureResourceManager(trail.ResourceManager));
-
-            BuildBuffers(trail);
-            
-            UpdateMapGlowOpacity(_packState.UserConfiguration.MapDrawOpacity.Value);
-            UpdateMiniMapGlowOpacity(_packState.UserConfiguration.MiniMapDrawOpacity.Value);
-            _packState.UserConfiguration.MapDrawOpacity.SettingChanged += (_, args) => UpdateMapGlowOpacity(args.NewValue);
-            _packState.UserConfiguration.MiniMapDrawOpacity.SettingChanged += (_, args) => UpdateMiniMapGlowOpacity(args.NewValue);
 
             this.FadeIn();
         }

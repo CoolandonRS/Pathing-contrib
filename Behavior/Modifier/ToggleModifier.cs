@@ -1,11 +1,14 @@
 ﻿using BhModule.Community.Pathing.Entity;
 using BhModule.Community.Pathing.State;
 using BhModule.Community.Pathing.Utility;
-using TmfLib.Pathable;
-using TmfLib.Prototype;
+using Blish_HUD;
+using System;
+using TmfLib.Attributes;
 
 namespace BhModule.Community.Pathing.Behavior.Modifier {
     public class ToggleModifier : Behavior<StandardMarker>, ICanInteract, ICanFocus {
+
+        private static readonly Logger Logger = Logger.GetLogger<ToggleModifier>();
 
         public const string PRIMARY_ATTR_NAME = "toggle";
         public const string ALT_ATTR_NAME     = "togglecategory";
@@ -20,8 +23,8 @@ namespace BhModule.Community.Pathing.Behavior.Modifier {
             this.Category = category;
         }
         
-        public static IBehavior BuildFromAttributes(AttributeCollection attributes, StandardMarker marker, IPackState packState) {
-            IAttribute toggleAttr = null;
+        public static IBehavior BuildFromAttributes(AttributeSubset attributes, StandardMarker marker, IPackState packState) {
+            PackAttribute? toggleAttr = null;
 
             if (attributes.TryGetAttribute(PRIMARY_ATTR_NAME, out var attribute)) {
                 toggleAttr = attribute;
@@ -33,9 +36,21 @@ namespace BhModule.Community.Pathing.Behavior.Modifier {
             }
 
             if (toggleAttr != null) {
-                return new ToggleModifier(packState.RootCategory.GetOrAddCategoryFromNamespace(toggleAttr.GetValueAsString()),
-                                            marker,
-                                            packState);
+                string attrValue = toggleAttr.Value.GetValueAsString();
+
+                if (!string.IsNullOrWhiteSpace(attrValue)) {
+                    PathingCategory category = null;
+
+                    try {
+                        category = packState.RootCategory.GetOrAdd(attrValue);
+                    } catch (Exception e) {
+                        Logger.Warn(e, $"Failed to load {toggleAttr.Value.Name}=\"{attrValue}\".");
+                    }
+
+                    if (category != null) {
+                        return new ToggleModifier(category, marker, packState);
+                    }
+                }
             }
 
             return null;

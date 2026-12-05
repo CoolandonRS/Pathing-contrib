@@ -8,7 +8,6 @@ using Blish_HUD.Entities;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using MonoGame.Extended;
-using TmfLib.Pathable;
 
 namespace BhModule.Community.Pathing.Entity {
     public abstract class PathingEntity : IPathingEntity {
@@ -48,12 +47,14 @@ namespace BhModule.Community.Pathing.Entity {
 
         protected readonly IPackState _packState;
 
-        protected PathingEntity(IPackState packState, IPointOfInterest pointOfInterest) {
+        protected PathingEntity(IPackState packState, PathableSource source) {
             _packState    = packState;
 
-            this.MapId    = pointOfInterest.MapId;
-            this.Category = pointOfInterest.ParentPathingCategory ?? _packState.RootCategory;
+            this.MapId    = source.MapId;
+            this.Category = source.Category ?? _packState.RootCategory;
         }
+
+        public abstract bool IsVisibleOnMap();
 
         public abstract RectangleF? RenderToMiniMap(SpriteBatch spriteBatch, Rectangle bounds, double offsetX, double offsetY, double scale, float opacity);
 
@@ -85,7 +86,7 @@ namespace BhModule.Community.Pathing.Entity {
             }
 
             // Only update behaviors found within enabled category namespaces.
-            if (!_packState.CategoryStates.GetNamespaceInactive(this.Category.Namespace)) {
+            if (!GetCategoryInactive()) {
                 if (_wasInactive) {
                     OnCategoryActivated();
                 }
@@ -114,7 +115,11 @@ namespace BhModule.Community.Pathing.Entity {
         private void UpdateBehaviors(GameTime gameTime) {
             bool filtered = false;
 
-            foreach (var behavior in this.Behaviors) {
+            var behaviors = this.Behaviors.Snapshot;
+
+            for (int i = 0; i < behaviors.Length; i++) {
+                var behavior = behaviors[i];
+
                 behavior.Update(gameTime);
 
                 if (behavior is ICanFilter filter) {
@@ -145,25 +150,34 @@ namespace BhModule.Community.Pathing.Entity {
 
             // If category is disabled.
             if (this.Category != null) {
-                if (_packState.CategoryStates.GetNamespaceInactive(this.Category.Namespace)) return true;
+                if (GetCategoryInactive()) return true;
             }
 
             return this.BehaviorFiltered && !_packState.UserConfiguration.PackShowHiddenMarkersReducedOpacity.Value;
         }
 
-        protected Vector2 GetScaledLocation(double x, double y, double scale, double offsetX, double offsetY) {
-            _packState.MapStates.EventCoordsToMapCoords(x, y, out double mapX, out double mapY);
+        private CategoryStates _cachedCategoryStates;
+        private int            _cachedInactiveVersion;
+        private bool           _cachedCategoryInactive;
 
-            var scaledLocation = new Vector2((float)((mapX - _packState.CachedMumbleStates.MapCenterX) / scale),
-                                             (float)((mapY - _packState.CachedMumbleStates.MapCenterY) / scale));
+        private bool GetCategoryInactive() {
+            var categoryStates = _packState.CategoryStates;
 
-            if (!_packState.CachedMumbleStates.IsMapOpen && _packState.CachedMumbleStates.IsCompassRotationEnabled) {
-                scaledLocation = Vector2.Transform(scaledLocation, Matrix.CreateRotationZ((float)_packState.CachedMumbleStates.CompassRotation));
+            // Read before the lookup so that a change made during the lookup invalidates the cached result
+            int inactiveVersion = categoryStates.InactiveVersion;
+
+            if (!ReferenceEquals(categoryStates, _cachedCategoryStates)
+             || inactiveVersion != _cachedInactiveVersion) {
+                _cachedCategoryInactive = categoryStates.IsInactive(this.Category);
+                _cachedCategoryStates   = categoryStates;
+                _cachedInactiveVersion  = inactiveVersion;
             }
 
-            scaledLocation += new Vector2((float)offsetX, (float)offsetY);
+            return _cachedCategoryInactive;
+        }
 
-            return scaledLocation;
+        protected MapProjection GetMapProjection(double scale, double offsetX, double offsetY) {
+            return new MapProjection(_packState, scale, offsetX, offsetY);
         }
 
         public virtual void Unload() {

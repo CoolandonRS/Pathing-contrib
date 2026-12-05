@@ -7,7 +7,7 @@ using System.Threading.Tasks;
 using BhModule.Community.Pathing.MarkerPackRepo;
 using Blish_HUD;
 using TmfLib;
-using TmfLib.Writer;
+using TmfLib.Writing;
 
 namespace BhModule.Community.Pathing.Utility {
     public static class PackHandlingUtil {
@@ -59,23 +59,18 @@ namespace BhModule.Community.Pathing.Utility {
             string file = $"optimized-{Path.GetFileName(downloadedPack)}";
 
             try {
-                var pack = Pack.FromArchivedMarkerPack(downloadedPack);
+                var pack = Pack.FromArchive(downloadedPack);
 
-                if (pack.ManifestedPack) {
-                    // Pack is already optimized.  We can skip doing it again.
-                    pack.ReleaseLocks();
-                    return downloadedPack;
+                try {
+                    if (pack.Format == PackFormat.Optimized) {
+                        // Pack is already optimized.  We can skip doing it again.
+                        return downloadedPack;
+                    }
+
+                    await Task.Run(() => new PackWriter().WriteArchive(pack, Path.Combine(dir, file)));
+                } finally {
+                    pack.Source.Dispose();
                 }
-
-                var packCollection = await pack.LoadAllAsync();
-
-                var packWriter = new PackWriter(new PackWriterSettings() {
-                                                    PackOutputMethod = PackWriterSettings.OutputMethod.Archive
-                                                });
-
-                await packWriter.WriteAsync(pack, packCollection, dir, file);
-
-                pack.ReleaseLocks();
             } catch (Exception e) {
                 // Optimization failed - lets not interrupt the process.
                 Logger.Error(e, "Failed to optimize marker pack.");
@@ -124,14 +119,12 @@ namespace BhModule.Community.Pathing.Utility {
 
                 // Test to ensure that the pack is valid.
                 using (var packStream = File.Open(tempPackDownloadDestination, FileMode.Open, FileAccess.Read, FileShare.Read)) {
-                    var packArchive = new ZipArchive(packStream);
-
-                    // Ensure we can see the list of entries, at least.
-                    if (!(packArchive.Entries.Count > 0)) {
-                        throw new InvalidDataException();
+                    using (var packArchive = new ZipArchive(packStream)) {
+                        // Ensure we can see the list of entries, at least.
+                        if (!(packArchive.Entries.Count > 0)) {
+                            throw new InvalidDataException();
+                        }
                     }
-
-                    packArchive.Dispose();
                 }
 
                 if (module.RunState == Blish_HUD.Modules.ModuleRunState.Loaded && module.PackInitiator.PackState.UserResourceStates.Advanced.OptimizeMarkerPacks) {
@@ -148,10 +141,19 @@ namespace BhModule.Community.Pathing.Utility {
 
                     while (module.PackInitiator.IsLoading) {
                         // We're currently loading the packs.  Wait a second and check again.
-                        Thread.Sleep(1000);
+                        await Task.Delay(1000);
                     }
 
-                    File.Delete(finalPath);
+                    for (int i = 5; i>= 0; i--) {
+                        try {
+                            File.Delete(finalPath);
+                            break;
+                        } catch (IOException) when (i > 0) {
+                            // File is probably temporarily locked.
+                            await Task.Delay(1500);
+                        }
+                    }
+
                 }
 
                 try {
@@ -161,14 +163,14 @@ namespace BhModule.Community.Pathing.Utility {
                     File.Copy(tempPackDownloadDestination, finalPath);
                 }
 
-                var newPack = Pack.FromArchivedMarkerPack(finalPath);
+                var newPack = Pack.FromArchive(finalPath);
 
                 if (!needsInit) {
                     module.PackInitiator.UnloadPackByName(newPack.Name);
                 }
 
                 await module.PackInitiator.LoadPack(newPack);
-                newPack.ReleaseLocks();
+                newPack.Source.ReleaseLocks();
 
                 if (!skipReload) {
                     // We skip refreshing when mass-updating packs.

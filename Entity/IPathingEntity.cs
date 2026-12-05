@@ -4,7 +4,6 @@ using Blish_HUD.Entities;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using MonoGame.Extended;
-using TmfLib.Pathable;
 
 namespace BhModule.Community.Pathing.Entity {
     public interface IPathingEntity : IEntity {
@@ -31,6 +30,8 @@ namespace BhModule.Community.Pathing.Entity {
         int? EditTag { get; }
 
         bool IsFiltered(EntityRenderTarget renderTarget);
+
+        bool IsVisibleOnMap();
 
         RectangleF? RenderToMiniMap(SpriteBatch spriteBatch, Rectangle bounds, double offsetX, double offsetY, double scale, float opacity);
 

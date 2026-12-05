@@ -2,7 +2,7 @@
 using BhModule.Community.Pathing.Content;
 using BhModule.Community.Pathing.Utility;
 using Blish_HUD.Content;
-using TmfLib.Prototype;
+using TmfLib.Attributes;
 using Color = Microsoft.Xna.Framework.Color;
 
 namespace BhModule.Community.Pathing.Entity {
@@ -42,10 +42,13 @@ namespace BhModule.Community.Pathing.Entity {
         /// texture
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private void Populate_Texture(AttributeCollection collection, TextureResourceManager resourceManager) {
+        private void Populate_Texture(AttributeReader collection, TextureResourceManager resourceManager) {
             {
-                if (collection.TryGetAttribute(ATTR_TEXTURE, out var attribute)) {
-                    attribute.GetValueAsTextureAsync(resourceManager).ContinueWith((textureTaskResult) => {
+                if (collection.TryGet(ATTR_TEXTURE, out var attribute)) {
+                    attribute.GetValueAsTextureAsync(resourceManager, true).ContinueWith((textureTaskResult) => {
+                        // We check that Texture is null in case a script has already executed and updated the texture before this managed to finish.
+                        if (this.Texture != null) return;
+
                         if (!textureTaskResult.IsFaulted && textureTaskResult.Result.Texture != null) {
                             this.Texture = textureTaskResult.Result.Texture;
 
@@ -53,6 +56,7 @@ namespace BhModule.Community.Pathing.Entity {
                                 this.TrailSampleColor = textureTaskResult.Result.Sample;
                             }
                         } else {
+                            this.Texture = _packState.UserResourceStates.Textures.DefaultTrailTexture;
                             Logger.Warn("Trail failed to load texture '{trailTexture}'", attribute);
                         }
                     });

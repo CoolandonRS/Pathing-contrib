@@ -2,6 +2,7 @@
 using System.Linq;
 using BhModule.Community.Pathing.State;
 using BhModule.Community.Pathing.UI.Tooltips;
+using BhModule.Community.Pathing.Utility;
 using Blish_HUD;
 using Blish_HUD.Controls;
 using Blish_HUD.Input;
@@ -34,15 +35,22 @@ namespace BhModule.Community.Pathing.Entity {
 
         private ContextMenuStrip _activeContextMenu;
 
+        // Reused sort-key buffer for drawing entities in order each frame.
+        private ulong[] _drawOrder = Array.Empty<ulong>();
+
         private ContextMenuStrip BuildPathableMenu(IPathingEntity pathingEntry) {
             var newMenu = new ContextMenuStrip();
+
+            newMenu.AddMenuItem("Open Parent Category").Click += delegate {
+                _packState.CategoryStates.TriggerOpenCategory(pathingEntry.Category);
+            };
 
             newMenu.AddMenuItem("Hide Parent Category").Click += delegate {
                 _packState.CategoryStates.SetInactive(pathingEntry.Category.Namespace, true);
             };
 
             if (GameService.Input.Keyboard.ActiveModifiers.HasFlag(ModifierKeys.Shift)) {
-                newMenu.AddMenuItem("Copy Parent Category Namespace").Click += async delegate { await ClipboardUtil.WindowsClipboardService.SetTextAsync(pathingEntry.Category.Namespace); };
+                newMenu.AddMenuItem("Copy Parent Category Namespace").Click += delegate { ClipboardHelper.CopyWithNotification(pathingEntry.Category.Namespace, null); };
             }
 
             newMenu.Hidden += delegate { _activeContextMenu?.Dispose(); _activeContextMenu = null; };
@@ -224,8 +232,22 @@ namespace BhModule.Community.Pathing.Entity {
             float opacity = MathHelper.Clamp((float)(GameService.Overlay.CurrentGameTime.TotalGameTime.TotalSeconds - _lastMapViewChanged) / 0.65f, 0f, 1f);
 
             // TODO: Make this more based on relative vertical axis difference.
-            // TODO: Revise how we do this - tons of memory allocations.
-            var entities = _packState.Entities.ToList().OrderBy(poi => -poi.DrawOrder);
+            var entities = _packState.Entities.Snapshot;
+            int count    = entities.Length;
+
+            if (_drawOrder.Length < count) {
+                _drawOrder = new ulong[count + count / 4 + 16];
+            }
+
+            int visibleCount = 0;
+
+            for (int i = 0; i < count; i++) {
+                if (entities[i].IsVisibleOnMap()) {
+                    _drawOrder[visibleCount++] = StableSortKey.Ascending(-entities[i].DrawOrder, i);
+                }
+            }
+
+            Array.Sort(_drawOrder, 0, visibleCount);
 
             bool showModTooltip = (GameService.Input.Keyboard.ActiveModifiers & ModifierKeys.Shift) == ModifierKeys.Shift;
 
@@ -236,7 +258,8 @@ namespace BhModule.Community.Pathing.Entity {
                                         ? _packState.UserConfiguration.MapDrawOpacity.Value 
                                         : _packState.UserConfiguration.MiniMapDrawOpacity.Value;
 
-            foreach (var pathable in entities) {
+            for (int i = 0; i < visibleCount; i++) {
+                var pathable = entities[StableSortKey.GetIndex(_drawOrder[i])];
                 var hint = pathable.RenderToMiniMap(spriteBatch, bounds, offsetX, offsetY, scale, overrideOpacity * opacity);
 
                 if (this.MouseOver && hint.HasValue && hint.Value.Contains(GameService.Input.Mouse.Position)) {
