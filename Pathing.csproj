@@ -247,6 +247,7 @@
     <Compile Include="Scripting\Lib\User.cs" />
     <Compile Include="Scripting\PathingGlobal.cs" />
     <Compile Include="Scripting\Lib\World.cs" />
+    <Compile Include="Scripting\CompiledChunkCache.cs" />
     <Compile Include="Scripting\ScriptEngine.cs" />
     <Compile Include="Scripting\ScriptState.cs" />
     <Compile Include="Scripting\TraceLineDebugger.cs" />

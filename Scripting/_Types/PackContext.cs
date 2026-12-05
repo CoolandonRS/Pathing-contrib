@@ -24,5 +24,8 @@ namespace BhModule.Community.Pathing.Scripting {
         public StandardTrail CreateTrail(LuaTable attributes = null)
             => _scriptEngine.Global.I.Trail(this.ResourceManager, attributes);
 
+        public void CancelMapScript()
+            => _scriptEngine.CancelMapScript(this.ResourceManager);
+
     }
 }

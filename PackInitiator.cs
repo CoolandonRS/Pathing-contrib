@@ -426,14 +426,28 @@ namespace BhModule.Community.Pathing {
             if (_packState.Module.Settings.ScriptsEnabled.Value) {
                 _loadingIndicator.Report("Loading scripts...");
 
-                foreach (var pack in packs) {
-                    if (!pack.IsLoaded) {
-                        // Skip loading.
-                        continue;
+                var scriptEngine    = _packState.Module.ScriptEngine;
+                var loadedPacks     = packs.Where(pack => pack.IsLoaded).ToArray();
+                var failedPackLuas  = new HashSet<Pack>();
+
+                // Pass 1: every pack's pack.lua, so each map script can rely on anything any pack.lua set up.
+                foreach (var pack in loadedPacks) {
+                    var resourceManager = PackResourceManager.For(pack.Pack);
+                    var scriptTimer     = Stopwatch.StartNew();
+
+                    var chunk = await scriptEngine.LoadScript("pack.lua", resourceManager, pack.Pack.Name);
+
+                    if (chunk == null && resourceManager.ResourceExists("pack.lua")) {
+                        failedPackLuas.Add(pack.Pack);
                     }
 
+                    pack.LoadTime += scriptTimer.ElapsedMilliseconds;
+                }
+
+                // Pass 2: each pack's map{id}.lua for this map, unless pack.lua cancelled it or failed.
+                foreach (var pack in loadedPacks) {
                     var scriptTimer = Stopwatch.StartNew();
-                    await _packState.Module.ScriptEngine.LoadScript("pack.lua", PackResourceManager.For(pack.Pack), pack.Pack.Name);
+                    await scriptEngine.LoadMapScript(mapId, PackResourceManager.For(pack.Pack), pack.Pack.Name, failedPackLuas.Contains(pack.Pack));
                     pack.LoadTime += scriptTimer.ElapsedMilliseconds;
                 }
             }

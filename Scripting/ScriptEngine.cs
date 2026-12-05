@@ -28,6 +28,8 @@ public class ScriptEngine {
     private LuaCompileOptions _debugCompileOptions;
     private TraceLineDebugger _stackTraceDebugger;
 
+    private readonly CompiledChunkCache _chunkCache = new();
+
     public SafeList<ScriptState> Scripts { get; } = new();
 
     private readonly RingBuffer<TimeSpan> _frameExecutionTime   = new(10);
@@ -55,19 +57,34 @@ public class ScriptEngine {
         LuaType.RegisterTypeExtension(typeof(StandardTrailScriptExtensions));
         LuaType.RegisterTypeExtension(typeof(PathingCategoryScriptExtensions));
         LuaType.RegisterTypeExtension(typeof(GuidExtensions));
+
+        this.Module.Settings.ScriptsConsoleEnabled.SettingChanged += ScriptsConsoleEnabledOnSettingChanged;
+    }
+
+    private void ScriptsConsoleEnabledOnSettingChanged(object sender, ValueChangedEventArgs<bool> e) {
+        ResetCompiler();
+    }
+
+    private void ResetCompiler() {
+        _chunkCache.Clear();
+
+        if (_lua != null) {
+            _stackTraceDebugger  = new TraceLineDebugger();
+            _debugCompileOptions = new LuaCompileOptions() { DebugEngine = _stackTraceDebugger };
+        }
     }
 
     private void BuildEnv() {
-        _lua?.Dispose();
-        _lua = new Lua(LuaIntegerType.Int32, LuaFloatType.Float);
+        if (_lua == null) {
+            _lua                 = new Lua(LuaIntegerType.Int32, LuaFloatType.Float);
+            _stackTraceDebugger  = new TraceLineDebugger();
+            _debugCompileOptions = new LuaCompileOptions() { DebugEngine = _stackTraceDebugger };
+        }
 
         StandardMarkerScriptExtensions.SetPackInitiator(this.Module.PackInitiator);
         StandardTrailScriptExtensions.SetPackInitiator(this.Module.PackInitiator);
         PathingCategoryScriptExtensions.SetPackInitiator(this.Module.PackInitiator);
 
-        _stackTraceDebugger = new TraceLineDebugger();
-        _debugCompileOptions = new LuaCompileOptions() { DebugEngine = _stackTraceDebugger };
-        
         this.Global = _lua.CreateEnvironment<PathingGlobal>();
         this.Global.ScriptEngine = this;
 
@@ -144,6 +161,41 @@ public class ScriptEngine {
         return CallFunction(funcName, args.ToArray());
     }
 
+    private readonly HashSet<IPackResourceManager> _cancelledMapScripts = new();
+
+    public static string GetMapScriptName(int mapId) => $"map{mapId}.lua";
+
+    internal void CancelMapScript(IPackResourceManager resourceManager) {
+        lock (_cancelledMapScripts) {
+            _cancelledMapScripts.Add(resourceManager);
+        }
+    }
+
+    public async Task<LuaChunk> LoadMapScript(int mapId, IPackResourceManager resourceManager, string scriptPackSource, bool packScriptFailed) {
+        string scriptName = GetMapScriptName(mapId);
+
+        if (!resourceManager.ResourceExists(scriptName)) {
+            return null;
+        }
+
+        bool cancelled;
+        lock (_cancelledMapScripts) {
+            cancelled = _cancelledMapScripts.Contains(resourceManager);
+        }
+
+        if (cancelled) {
+            PushMessage($"{scriptPackSource ?? ""}/{scriptName} skipped: cancelled with Pack:CancelMapScript().", ScriptMessageLogLevel.System);
+            return null;
+        }
+
+        if (packScriptFailed) {
+            PushMessage($"{scriptPackSource ?? ""}/{scriptName} skipped because pack.lua failed to load.", ScriptMessageLogLevel.Warn, source: "system");
+            return null;
+        }
+
+        return await LoadScript(scriptName, resourceManager, scriptPackSource).ConfigureAwait(false);
+    }
+
     public async Task<LuaChunk> LoadScript(string scriptName, IPackResourceManager resourceManager, string scriptPackSource = null) {
         if (!resourceManager.ResourceExists(scriptName)) {
             if (scriptName != "pack.lua") {
@@ -154,25 +206,41 @@ public class ScriptEngine {
         }
 
         try {
+            var readClock    = Stopwatch.StartNew();
             var scriptStream = await resourceManager.LoadResourceStreamAsync(scriptName).ConfigureAwait(false);
 
             using (var scriptReader = new StreamReader(scriptStream)) {
                 string scriptSource = await scriptReader.ReadToEndAsync().ConfigureAwait(false);
+                var    readTime     = readClock.Elapsed;
 
                 var cos = Module.Settings.ScriptsEnabled.Value && Module.Settings.ScriptsConsoleEnabled.Value
                         ? _debugCompileOptions
                         : null;
 
-                var chunk = _lua.CompileChunk(
-                    scriptSource, 
+                var chunk = _chunkCache.GetOrCompile(
+                    _lua,
+                    resourceManager,
                     scriptName,
+                    scriptSource,
                     cos,
+                    out bool     fromCache,
+                    out TimeSpan compileTime,
                     new KeyValuePair<string, Type>("Pack", typeof(PackContext)));
 
-                var newScript = new ScriptState(chunk);
+                var newScript = new ScriptState(chunk) {
+                    ReadTime    = readTime,
+                    CompileTime = compileTime,
+                    FromCache   = fromCache
+                };
                 newScript.Run(this.Global, new PackContext(this, resourceManager));
                 this.Scripts.Add(newScript);
-                PushMessage($"{scriptPackSource ?? ""}/{newScript.Name}.lua loaded in {newScript.LoadTime.Humanize(2)}.", newScript.LoadTime.TotalMilliseconds > 500 ? ScriptMessageLogLevel.Warn : ScriptMessageLogLevel.Info, source: "system");
+
+                string compileInfo = fromCache
+                                         ? "cached"
+                                         : $"compiled in {compileTime.Humanize(2)}";
+
+                PushMessage($"{scriptPackSource ?? ""}/{newScript.Name}.lua loaded in {newScript.LoadTime.Humanize(2)} ({compileInfo}).", newScript.LoadTime.TotalMilliseconds > 500 ? ScriptMessageLogLevel.Warn : ScriptMessageLogLevel.Info, source: "system");
+                Logger.Debug($"Script '{scriptPackSource ?? ""}/{scriptName}' loaded in {newScript.LoadTime.TotalMilliseconds:0.0} ms ({(fromCache ? "cached" : $"compiled in {compileTime.TotalMilliseconds:0.0} ms")}, read {readTime.TotalMilliseconds:0.0} ms).");
 
                 return chunk;
             }
@@ -213,12 +281,21 @@ public class ScriptEngine {
 
     public void Reset() {
         Scripts.Clear();
+
+        lock (_cancelledMapScripts) {
+            _cancelledMapScripts.Clear();
+        }
+
         BuildEnv();
     }
 
     public void Unload() {
+        this.Module.Settings.ScriptsConsoleEnabled.SettingChanged -= ScriptsConsoleEnabledOnSettingChanged;
+
         Scripts.Clear();
+        _chunkCache.Reset();
         _lua?.Dispose();
+        _lua = null;
         StandardMarkerScriptExtensions.SetPackInitiator(null);
         StandardTrailScriptExtensions.SetPackInitiator(null);
         PathingCategoryScriptExtensions.SetPackInitiator(null);
