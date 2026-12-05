@@ -109,6 +109,14 @@ namespace BhModule.Community.Pathing.Entity {
             float trailWidth     = _packState.UserConfiguration.MapTrailWidth.Value;
             var   trailColor     = this.TrailSampleColor;
 
+            int        glowSpeed     = _packState.UserConfiguration.MapTrailAnimationSpeed.Value;
+            float[][]  glowDistances = null;
+            GlowFrame  glow          = default;
+
+            if (glowSpeed > 0 && TryGetGlowFrame(in projection, scale, glowSpeed, trailColor, out glow)) {
+                glowDistances = GetGlowDistances(sectionPoints);
+            }
+
             bool lastPointInBounds = false;
 
             for (int s = 0; s < sectionPoints.Length; s++) {
@@ -116,13 +124,15 @@ namespace BhModule.Community.Pathing.Entity {
 
                 if (trailSection.Length < 2) continue;
 
+                var sectionGlowDistances = glowDistances?[s];
+
                 if (IsOutside(in projection, in sectionExtents[s], bounds)) {
                     // Only the first segment can draw, and only if the previous section ended in bounds
                     if (lastPointInBounds) {
                         DrawSegment(spriteBatch, trailSection, 0,
                                     projection.Project(trailSection[0].X, trailSection[0].Y),
                                     projection.Project(trailSection[1].X, trailSection[1].Y),
-                                    opacity, fadeVertically, playerZ, trailWidth, trailColor);
+                                    opacity, fadeVertically, playerZ, trailWidth, trailColor, bounds, sectionGlowDistances, in glow);
                     }
 
                     lastPointInBounds = false;
@@ -137,7 +147,7 @@ namespace BhModule.Community.Pathing.Entity {
                     bool inBounds = false;
 
                     if (lastPointInBounds | (inBounds = bounds.Contains(nextPoint))) {
-                        DrawSegment(spriteBatch, trailSection, i, thisPoint, nextPoint, opacity, fadeVertically, playerZ, trailWidth, trailColor);
+                        DrawSegment(spriteBatch, trailSection, i, thisPoint, nextPoint, opacity, fadeVertically, playerZ, trailWidth, trailColor, bounds, sectionGlowDistances, in glow);
                     }
 
                     lastPointInBounds = inBounds;
@@ -148,7 +158,7 @@ namespace BhModule.Community.Pathing.Entity {
             return null;
         }
 
-        private void DrawSegment(SpriteBatch spriteBatch, Vector3[] trailSection, int i, Vector2 thisPoint, Vector2 nextPoint, float opacity, bool fadeVertically, float playerZ, float trailWidth, Color trailColor) {
+        private void DrawSegment(SpriteBatch spriteBatch, Vector3[] trailSection, int i, Vector2 thisPoint, Vector2 nextPoint, float opacity, bool fadeVertically, float playerZ, float trailWidth, Color trailColor, Rectangle bounds, float[] glowDistances, in GlowFrame glow) {
             float drawOpacity = opacity;
 
             if (fadeVertically) {
@@ -159,6 +169,10 @@ namespace BhModule.Community.Pathing.Entity {
             float distance = Vector2.Distance(thisPoint, nextPoint);
             float angle    = (float)Math.Atan2(nextPoint.Y - thisPoint.Y, nextPoint.X - thisPoint.X);
             DrawLine(spriteBatch, thisPoint, angle, distance, trailColor * drawOpacity, trailWidth);
+
+            if (glowDistances != null) {
+                DrawGlowBeads(spriteBatch, in glow, bounds, thisPoint, nextPoint, glowDistances[i], glowDistances[i + 1], angle, drawOpacity, trailWidth);
+            }
         }
 
         private void DrawLine(SpriteBatch spriteBatch, Vector2 position, float angle, float distance, Color color, float thickness) {
