@@ -234,12 +234,9 @@ namespace BhModule.Community.Pathing.UI.Controls.TreeView
                 }
 
                 if (categories.Count > MAX_SEARCH_RESULTS) {
-                    _ = new LabelNode($"{categories.Count - MAX_SEARCH_RESULTS} more results (refine your search)", AsyncTexture2D.FromAssetId(358463))
-                    {
-                        Width     = this.Parent.Width - 14,
-                        TextColor = Color.LightYellow,
-                        Parent    = this
-                    };
+                    AddMessageNode($"{categories.Count - MAX_SEARCH_RESULTS} more results (refine your search)");
+                } else if (categories.Count == 0 && showAllSkippedCategories == null) {
+                    AddMessageNode("No categories found.");
                 }
             } finally {
                 _suspendLayout = false;
@@ -248,6 +245,20 @@ namespace BhModule.Community.Pathing.UI.Controls.TreeView
             RecalculateLayout();
 
             return showAllSkippedCategories;
+        }
+
+        public void SetSearchMessage(string message) {
+            ClearChildNodes();
+            AddMessageNode(message);
+        }
+
+        private void AddMessageNode(string message) {
+            // TODO: Get a different icon for certain messages - this one is an eyeball and I'd like to use it for "show all" messages, not "no results" messages.
+            _ = new LabelNode(message, AsyncTexture2D.FromAssetId(358463)) {
+                Width = this.Parent.Width - 14,
+                TextColor = Color.LightYellow,
+                Parent = this
+            };
         }
 
         public void NavigateToPath(string path) {

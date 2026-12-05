@@ -19,8 +19,6 @@ namespace BhModule.Community.Pathing.UI.Views {
 
         private TextBox    _searchBox;
 
-        private Label _searchStatusLabel;
-
         private Label _packsNotInitializedLabel;
 
         private Label _packsNotLoadedLabel;
@@ -52,7 +50,8 @@ namespace BhModule.Community.Pathing.UI.Views {
                 Width = buildPanel.ContentRegion.Width - 25,
             };
 
-            this._searchBox.TextChanged += SearchBoxTextChanged;
+            this._searchBox.TextChanged  += SearchBoxTextChanged;
+            this._searchBox.EnterPressed += SearchBoxEnterPressed;
 
             this._packsNotInitializedLabel = new Label
             {
@@ -74,18 +73,6 @@ namespace BhModule.Community.Pathing.UI.Views {
                 Location       = new Point(buildPanel.Width / 2 - 160, buildPanel.Height / 2 - 80),
                 Parent         = buildPanel,
                 Visible        = PacksAreInitialized() && !PacksAreLoaded(),
-            };
-
-            this._searchStatusLabel = new Label
-            {
-                Text = "No categories found...",
-                Size = new Point(100, 20),
-                Font = GameService.Content.DefaultFont18,
-                AutoSizeHeight = true,
-                AutoSizeWidth  = true,
-                Location       = new Point(buildPanel.Width / 2 - 120, buildPanel.Height / 2 - 80),
-                Parent         = buildPanel,
-                Visible        = false,
             };
 
             this._helpTextLabel = new Label()
@@ -166,13 +153,17 @@ namespace BhModule.Community.Pathing.UI.Views {
             ThreadUtil.RunOnMainThread(UpdateSearch);
         }
 
+        private void SearchBoxEnterPressed(object sender, EventArgs e) {
+            // TextBox drops focus on enter, which lets the next enter through to the game and opens chat.
+            _searchBox.Focused = true;
+        }
+
         private void UpdateSearch() {
             if (Presenter is CategoryTreePresenter presenter) {
                 _cancellationTokenSource?.Cancel();
                 _cancellationTokenSource = new CancellationTokenSource();
 
                 TreeView.RemoveNodeHighlights();
-                _searchStatusLabel.Visible = false;
 
                 if (_searchBox.Text.StartsWith(".")) {
                     TreeView.NavigateToPath(_searchBox.Text);
@@ -185,6 +176,7 @@ namespace BhModule.Community.Pathing.UI.Views {
                 }
 
                 if (_searchBox.Text.Trim().Length < SEARCH_MIN_LENGTH) {
+                    TreeView.SetSearchMessage($"Type at least {SEARCH_MIN_LENGTH} characters to search.");
                     SetLoading(false);
                     return;
                 }
@@ -236,7 +228,6 @@ namespace BhModule.Community.Pathing.UI.Views {
                         };
                     }
 
-                    _searchStatusLabel.Visible = searchResult.categories.Count <= 0;
                     SetLoading(false);
                 });
             }
